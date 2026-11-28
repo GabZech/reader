@@ -1,21 +1,29 @@
 """A short in-memory trace of what the phone and the server did.
 
-It exists to track down a white screen that only shows on an iPhone. Nothing
-is stored on disk: a restart or deploy clears it, and `started_at` says when
-that last happened, which is itself a clue.
+It exists to track down a white screen that only shows on an iPhone. The
+events and requests are not stored on disk: a restart or deploy clears them,
+and `started_at` says when that last happened, which is itself a clue. The one
+exception is the trace below: a few lines written to the data volume as the
+server works, so that a crash which wipes everything else still says what it
+was doing.
 """
-
 from __future__ import annotations
 
+import os
 import time
 from collections import deque
 from datetime import UTC, datetime
+from pathlib import Path
+
+from app.config import database_path
 
 MAX_EVENTS = 1500
 MAX_REQUESTS = 400
 MAX_BODY_BYTES = 64_000
 MAX_BATCH = 100
 MAX_PAGE_FETCHES = 100
+TRACE_MAX_BYTES = 30_000
+TRACE_KEEP_LINES = 100
 
 # Paths that would only add noise to the request trace.
 QUIET_PATHS = {"/health", "/diag", "/diagnostics", "/sw.js", "/manifest.webmanifest", "/favicon.ico"}
@@ -92,6 +100,40 @@ def note(event: str, detail: str) -> None:
     )
     while len(_events) > MAX_EVENTS:
         _events.popleft()
+
+
+def _trace_file() -> Path:
+    return database_path().parent / "trace.log"
+
+
+def trace(step: str, detail: str = "") -> None:
+    """Write one line to disk now, before whatever comes next, so it is still
+    there if the machine kills the server straight after. Never raises."""
+    try:
+        path = _trace_file()
+        line = f"{datetime.now(UTC).strftime('%d %H:%M:%S')} {_rss_mb()}MB {step} {detail}".rstrip()
+        if path.exists() and path.stat().st_size > TRACE_MAX_BYTES:
+            kept = path.read_text(errors="replace").splitlines()[-TRACE_KEEP_LINES // 2 :]
+            path.write_text("\n".join(kept) + "\n")
+        with open(path, "a") as handle:
+            handle.write(line[:300] + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError:
+        pass
+
+
+def trace_lines() -> list[str]:
+    try:
+        lines = _trace_file().read_text(errors="replace").splitlines()
+    except OSError:
+        return []
+    return lines[-TRACE_KEEP_LINES:]
+
+
+def _rss_mb() -> int:
+    kilobytes = _proc_number("/proc/self/status", "VmRSS")
+    return round(kilobytes / 1024) if kilobytes is not None else -1
 
 
 def request_started() -> tuple[float, int]:
@@ -173,4 +215,5 @@ def snapshot() -> dict:
         "events": list(_events),
         "requests": list(_requests),
         "page_fetches": list(_page_fetches),
+        "trace": trace_lines(),
     }

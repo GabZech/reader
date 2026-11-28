@@ -503,9 +503,19 @@ def _check_public(url: httpx.URL) -> None:
             raise BlockedAddress(f"{url.host} is not a public address")
 
 
+# A page bigger than this is refused while it downloads. Cleaning a page costs
+# several times its size in memory, and the host has about 65 MB to spare.
+MAX_PAGE_BYTES = 8_000_000
+
+
+class PageTooLarge(Exception):
+    """The page is bigger than the server can safely read."""
+
+
 def fetch_url(url: str, timeout: float = 8.0) -> tuple[str, str]:
     """Fetch a page from the public internet, following redirects by hand so
-    that each hop is checked before it is asked."""
+    that each hop is checked before it is asked. A page over MAX_PAGE_BYTES is
+    refused as soon as it is known to be that big."""
     with httpx.Client(
         timeout=timeout,
         follow_redirects=False,
@@ -520,12 +530,25 @@ def fetch_url(url: str, timeout: float = 8.0) -> tuple[str, str]:
         target = httpx.URL(url)
         for _hop in range(MAX_REDIRECTS + 1):
             _check_public(target)
-            response = client.get(target)
-            if not response.has_redirect_location:
+            with client.stream("GET", target) as response:
+                if response.has_redirect_location:
+                    target = response.url.join(response.headers["location"])
+                    last = response.request
+                    continue
                 response.raise_for_status()
-                return str(response.url), response.text
-            target = response.url.join(response.headers["location"])
-        raise httpx.TooManyRedirects(f"more than {MAX_REDIRECTS} redirects", request=response.request)
+                announced = response.headers.get("content-length", "")
+                if announced.isdigit() and int(announced) > MAX_PAGE_BYTES:
+                    raise PageTooLarge(f"{announced} bytes")
+                chunks: list[bytes] = []
+                total = 0
+                for chunk in response.iter_bytes():
+                    total += len(chunk)
+                    if total > MAX_PAGE_BYTES:
+                        raise PageTooLarge(f"over {MAX_PAGE_BYTES} bytes")
+                    chunks.append(chunk)
+                text = b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
+                return str(response.url), text
+        raise httpx.TooManyRedirects(f"more than {MAX_REDIRECTS} redirects", request=last)
 
 
 def _fetch_longform_xml(feed_url: str, timeout: float = 8.0) -> str | None:
@@ -981,12 +1004,19 @@ def ingest_url(
 PAGE_TIMEOUT = 5.0
 
 
+# Pictures written into a page's own HTML as text. They are dropped when the
+# page is cleaned, but until then a few of them can make the page cost over
+# 100 MB to read, so they are cut out first.
+_INLINE_DATA = re.compile(r"data:[a-zA-Z0-9.+/-]*;base64,[A-Za-z0-9+/=\s]*")
+
+
 def _fetched_text(url: str) -> tuple[str | None, str]:
     """The cleaned text of the page at `url` (None when it is gone, refused or
     has none) and, when there is none, why. A site that cannot be reached at
     all raises, so the caller can stop asking it."""
     try:
         _final_url, html = fetch_url(url, timeout=PAGE_TIMEOUT)
+        html = _INLINE_DATA.sub("data:", html)
         body, _metadata = _extract_article(html, url)
     except httpx.TransportError:
         raise
@@ -1049,6 +1079,8 @@ def fill_missing_text(
             attempts = [fallback] if own_host in dead_hosts else [row["url"], fallback]
         body, why, error, used = None, "", None, row["url"]
         for attempt in attempts:
+            # On disk before the download, so a crash names the page it died on.
+            diag.trace("page", attempt[:120])
             try:
                 body, why = _fetched_text(attempt)
             except httpx.TransportError as raised:
@@ -1118,6 +1150,8 @@ def ingest_all_sources(conn) -> dict:
     failed = 0
     sources = rss_sources(conn)
     for source in sources:
+        # On disk before the fetch, so a crash names the feed it died on.
+        diag.trace("feed", f"{source['id']} {source['feed_url'][:80]}")
         try:
             result = ingest_url(
                 conn,

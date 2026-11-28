@@ -1843,3 +1843,31 @@ def test_a_refused_page_is_not_retried_on_another_host(monkeypatch, tmp_path):
     ingest_url(conn, "https://blog.test/feed.xml", source_id)
 
     assert pages == ["https://other.test/post-1"]
+
+
+def test_a_feed_posts_page_is_cleaned_without_its_inline_image_data(monkeypatch):
+    # A post whose page carries multi-megabyte inline images used to take the
+    # whole server down: cleaning it cost over 100 MB, the host has about 65.
+    payload = "A" * 3_000_000
+    page = (
+        "<html><head><title>Chip design</title></head><body><article>"
+        "<h1>Chip design</h1>"
+        f'<p><img src="data:image/png;base64,{payload}" alt="x"></p>'
+        + "<p>Open source chips are getting good enough to matter for everyone.</p>" * 6
+        + "</article></body></html>"
+    )
+    seen: dict[str, int] = {}
+    real = app_ingest._extract_article
+
+    def watching(html: str, url: str):
+        seen["size"] = len(html)
+        return real(html, url)
+
+    monkeypatch.setattr("app.ingest.fetch_url", lambda url, timeout=8.0: (url, page))
+    monkeypatch.setattr("app.ingest._extract_article", watching)
+
+    body, _why = app_ingest._fetched_text("https://example.test/post")
+
+    assert seen["size"] < 100_000
+    assert body is not None and "Open source chips" in body
+    assert "AAAAAAAA" not in body

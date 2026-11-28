@@ -139,3 +139,27 @@ def test_capture_cannot_read_a_server_on_the_host_itself(monkeypatch, tmp_path):
     assert response.status_code >= 400
     assert "internal secret" not in response.text
     assert hits == []
+
+
+def test_a_page_over_the_size_limit_is_refused_by_its_length(monkeypatch, resolve, served):
+    _asked, routes = served
+    monkeypatch.setattr(ingest, "MAX_PAGE_BYTES", 1000)
+    routes["https://public.test/big"] = httpx.Response(200, content=b"x" * 5000)
+    with pytest.raises(ingest.PageTooLarge):
+        ingest.fetch_url("https://public.test/big")
+
+
+def test_a_page_over_the_size_limit_is_refused_while_it_streams_in(monkeypatch, resolve, served):
+    _asked, routes = served
+    monkeypatch.setattr(ingest, "MAX_PAGE_BYTES", 1000)
+    # No length announced, so only reading it can tell.
+    routes["https://public.test/stream"] = httpx.Response(200, content=iter([b"x" * 600] * 10))
+    with pytest.raises(ingest.PageTooLarge):
+        ingest.fetch_url("https://public.test/stream")
+
+
+def test_a_page_under_the_size_limit_still_comes_back_whole(monkeypatch, resolve, served):
+    _asked, routes = served
+    monkeypatch.setattr(ingest, "MAX_PAGE_BYTES", 1000)
+    routes["https://public.test/ok"] = httpx.Response(200, content=iter([b"<p>caf\xc3\xa9</p>"]))
+    assert ingest.fetch_url("https://public.test/ok") == ("https://public.test/ok", "<p>café</p>")
