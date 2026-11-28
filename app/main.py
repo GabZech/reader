@@ -2215,7 +2215,7 @@ def sync():
         init_db(conn)
         diag.trace("sync-start")
         result = ingest_all_sources(conn)
-        diag.trace("sync-feeds-done", f"created={result['created']} failed={result['failed']}")
+        diag.trace("sync-feeds-done", f"created={result.get('created')} failed={result.get('failed')}")
         result["mail"] = ingest_mail(conn)
         conn.commit()
         diag.trace("sync-done")
