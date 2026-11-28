@@ -24,20 +24,25 @@ def _connect(host: str, user: str, password: str) -> imaplib.IMAP4_SSL:
     return client
 
 
-def _fetch_unseen(client: imaplib.IMAP4_SSL) -> list[tuple[bytes, EmailMessage]]:
+# Messages taken per sync. The host has little memory, so a big backlog drains
+# over several opens instead of in one go.
+MAIL_BATCH = 20
+
+
+def _unseen_uids(client: imaplib.IMAP4_SSL) -> list[bytes]:
     client.select("INBOX")
     status, data = client.uid("search", None, "UNSEEN")
     if status != "OK" or not data or not data[0]:
         return []
-    messages = []
-    for uid in data[0].split():
-        status, msg_data = client.uid("fetch", uid, "(RFC822)")
-        if status != "OK" or not msg_data or msg_data[0] is None:
-            continue
-        raw = msg_data[0][1]
-        msg = email.message_from_bytes(raw, policy=email_policy)
-        messages.append((uid, msg))
-    return messages
+    return data[0].split()[:MAIL_BATCH]
+
+
+def _fetch_message(client: imaplib.IMAP4_SSL, uid: bytes) -> EmailMessage | None:
+    """One message, fetched on its own so only one is ever held in memory."""
+    status, msg_data = client.uid("fetch", uid, "(RFC822)")
+    if status != "OK" or not msg_data or msg_data[0] is None:
+        return None
+    return email.message_from_bytes(msg_data[0][1], policy=email_policy)
 
 
 def _mark_seen(client: imaplib.IMAP4_SSL, uid: bytes) -> None:
@@ -86,9 +91,11 @@ def ingest_mail(conn: sqlite3.Connection) -> dict:
     created = 0
     touched: set[str] = set()
     try:
-        messages = _fetch_unseen(client)
-        for uid, msg in messages:
+        for uid in _unseen_uids(client):
             try:
+                msg = _fetch_message(client, uid)
+                if msg is None:
+                    continue
                 name, address = parseaddr(msg.get("From", ""))
                 if not address:
                     _mark_seen(client, uid)
@@ -129,6 +136,9 @@ def ingest_mail(conn: sqlite3.Connection) -> dict:
                 )
                 if is_new:
                     created += 1
+                # Saved for good before it is marked seen, so a crash or a
+                # timeout later in the sync never loses a message or redoes it.
+                conn.commit()
                 _mark_seen(client, uid)
             except Exception:  # noqa: BLE001, S112 - one bad message must not stop the sync
                 continue
