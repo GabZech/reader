@@ -139,3 +139,31 @@ def test_only_the_newest_page_fetches_are_kept_and_long_text_is_cut(monkeypatch,
         assert len(fetches) == diag.MAX_PAGE_FETCHES
         assert fetches[-1]["url"] == f"https://blog.test/{diag.MAX_PAGE_FETCHES + 4}"
         assert len(fetches[0]["outcome"]) <= 200
+
+
+def test_trace_lines_survive_in_a_file_and_show_in_the_snapshot(monkeypatch, tmp_path):
+    with _client(monkeypatch, tmp_path) as client:
+        diag.trace("step-one", "first")
+        diag.trace("step-two", "second")
+        trace = _snapshot(client)["trace"]
+        assert [line.split(" ", 3)[3] for line in trace] == ["step-one first", "step-two second"]
+        assert (tmp_path / "trace.log").exists()
+
+
+def test_trace_keeps_only_the_latest_lines(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "reader.db"))
+    monkeypatch.setattr(diag, "TRACE_MAX_BYTES", 2_000)
+    for n in range(500):
+        diag.trace("tick", str(n))
+    lines = diag.trace_lines()
+    assert lines[-1].endswith("tick 499")
+    assert len(lines) <= diag.TRACE_KEEP_LINES
+    assert (tmp_path / "trace.log").stat().st_size < 4_000
+
+
+def test_a_sync_leaves_start_and_finish_in_the_trace(monkeypatch, tmp_path):
+    with _client(monkeypatch, tmp_path) as client:
+        client.post("/sync")
+        steps = " ".join(_snapshot(client)["trace"])
+        assert "sync-start" in steps
+        assert "sync-done" in steps

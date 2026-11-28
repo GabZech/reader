@@ -1118,6 +1118,8 @@ def ingest_all_sources(conn) -> dict:
     failed = 0
     sources = rss_sources(conn)
     for source in sources:
+        # On disk before the fetch, so a crash names the feed it died on.
+        diag.trace("feed", f"{source['id']} {source['feed_url'][:80]}")
         try:
             result = ingest_url(
                 conn,
