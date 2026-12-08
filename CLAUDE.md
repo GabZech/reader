@@ -34,6 +34,7 @@ For Development and Maintenance sessions.
 
 - Full health check (install, lint, test): `bash init.sh`
 - Run, test, lint, and local config: `docs/development.md`
+- Live app: cloud sessions have `READER_ACCESS_KEY`, so read the live library with `curl -H "Authorization: Bearer $READER_ACCESS_KEY" https://reader-skeleton.fly.dev/...` (see `docs/operations.md`). Reads only unless the user agrees to more, and send the key to that host alone (a browser's blanket extra-headers option would leak it to third-party sites).
 - Browser: WebKit is the default for anything run in a browser (tests, screenshots, trying a page or the live app), since the app is used mostly on an iPhone. Use Chromium only where WebKit cannot do the job, or as the second engine before a pull request.
 
 ## Chat conduct
