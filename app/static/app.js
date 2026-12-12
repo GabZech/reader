@@ -1887,6 +1887,53 @@
     });
   };
 
+  // The installed iPhone app's window can end up displaced: the page scrolled
+  // away from the top-left, or the visual viewport shifted (the phone's log
+  // read `vv=762+50`), while the bars are still drawn where they belong. Taps
+  // then missed Close and the bottom bar until the app was left and reopened,
+  // though scrolling still worked. Whenever the page finds itself displaced
+  // it scrolls back to the top-left, and notes what it found and whether it
+  // held. Not while a field has focus (the keyboard moves the page on
+  // purpose) or the page is zoomed in. Gives up after a few tries, so a
+  // displacement that will not move is not chased forever.
+  const initViewportGuard = () => {
+    const view = window.visualViewport;
+    const MAX_RESETS = 6;
+    let resets = 0;
+    const typing = () => {
+      const el = document.activeElement;
+      return Boolean(
+        el && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable)
+      );
+    };
+    const where = () =>
+      `offset=${Math.round(view ? view.offsetTop : 0)} page=${Math.round(window.scrollX)},${Math.round(window.scrollY)}`;
+    const check = () => {
+      if (resets >= MAX_RESETS) return;
+      if ((view && view.scale > 1.01) || typing()) return;
+      const shifted =
+        (view && Math.abs(view.offsetTop) >= 1) ||
+        Math.abs(window.scrollX) >= 1 ||
+        Math.abs(window.scrollY) >= 1;
+      if (!shifted) return;
+      resets += 1;
+      note("viewport-reset", where());
+      window.scrollTo(0, 0);
+      setTimeout(() => note("viewport-after", where()), 300);
+    };
+    if (view) {
+      view.addEventListener("scroll", check);
+      view.addEventListener("resize", check);
+    }
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("pageshow", check);
+    document.addEventListener("visibilitychange", check);
+    // The displacement comes from a gesture, and the next tap is the one it
+    // spoils: look just before it lands.
+    document.addEventListener("touchstart", check, { passive: true, capture: true });
+    check();
+  };
+
   // The bookmarklet is there to be dragged to the bookmarks bar, not clicked.
   const initBookmarkletLink = () => {
     document.querySelectorAll("a.bookmarklet").forEach((link) => {
@@ -1933,6 +1980,7 @@
   };
 
   initThemeToggle();
+  initViewportGuard();
   initBookmarkletLink();
   initCaptureHandoff();
   initConfirmForms();
