@@ -1162,15 +1162,21 @@ form.is-apart {
 
 /* ---------- Article ---------- */
 
+/* Fixed on the top edge like the bottom bar on the bottom one, and as wide as
+   the page column. Out of the page's flow, so .article-head below makes room
+   for it. */
 .article-bar {
-  position: sticky;
+  position: fixed;
   top: 0;
+  right: 0;
+  left: 0;
   z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  margin: calc(-1rem - env(safe-area-inset-top, 0px)) calc(-1 * var(--gutter)) 1rem;
+  max-width: 24.375rem;
+  margin: 0 auto;
   padding: env(safe-area-inset-top, 0px) var(--gutter) 0;
   border-bottom: 1px solid var(--line);
   background: var(--bar);
@@ -1236,6 +1242,13 @@ form.is-apart {
 
 .article-bar form {
   margin: 0;
+}
+
+/* The room the fixed bar above would have taken in the flow: its buttons are
+   3rem tall, plus its 1px border. The page's own top padding already covers
+   the safe area. */
+.article-head {
+  margin-top: calc(3rem + 1px);
 }
 
 .article-head h1 {
@@ -1551,6 +1564,7 @@ form.is-apart {
 
 @media (min-width: 40rem) {
   .page,
+  .article-bar,
   .tabbar {
     max-width: 36rem;
   }
