@@ -13,8 +13,8 @@ from test_service_worker_browser import _live_server
 
 PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"></head><body>
-<div style="height: 3000px">tall</div>
 <input id="field">
+<div style="height: 3000px">tall</div>
 <script src="/static/app.js"></script>
 </body></html>"""
 
