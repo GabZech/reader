@@ -561,7 +561,7 @@ def test_pages_record_where_the_bar_sits_while_scrolling(phone, monkeypatch, tmp
         assert any(d.startswith("load ") for d in geo)
         assert any(d.startswith("scroll ") for d in geo)
         scrolled = next(d for d in geo if d.startswith("scroll "))
-        for part in ("ih=", "sh=", "vv=", "y=", "safe=", "bar=", "standalone="):
+        for part in ("ih=", "sh=", "vv=", "y=", "page=", "safe=", "bar=", "standalone="):
             assert part in scrolled
 
 

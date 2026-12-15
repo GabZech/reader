@@ -102,6 +102,7 @@
             `sh=${screen.height}`,
             view ? `vv=${Math.round(view.height)}+${Math.round(view.offsetTop)}` : "vv=?",
             `y=${Math.round(scroller ? scroller.scrollTop : scrollY)}`,
+            `page=${Math.round(scrollX)},${Math.round(scrollY)}`,
             `safe=${safe}`,
             box ? `bar=${Math.round(box.top)}-${Math.round(box.bottom)}` : "bar=-",
             `standalone=${matchMedia("(display-mode: standalone)").matches ? 1 : 0}`,
